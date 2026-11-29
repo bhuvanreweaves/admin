@@ -32,7 +32,11 @@ module.exports = defineConfig({
   },
   modules: [
     {
-      // "Customize Your Own Saree" requests (src/modules/customization)
+      // "Customize Your Own Saree" requests (src/modules/customization).
+      // `key` must match CUSTOMIZATION_MODULE: with it, `medusa build` doesn't
+      // need to load the module's TypeScript just to read its name (that
+      // failed on Hostinger: "Cannot find module .../src/modules/customization").
+      key: "customization",
       resolve: "./src/modules/customization",
     },
     {
