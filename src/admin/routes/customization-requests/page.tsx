@@ -18,7 +18,8 @@ type CustomizationRequest = {
   material: string
   material_other: string | null
   collar: string
-  sleeve: string
+  sleeve: string | null
+  lining: string | null
   size: string
   measurements: Record<string, number>
   notes: string | null
@@ -168,7 +169,11 @@ const CustomizationRequestsPage = () => {
                 <Row label="Type">{garmentLabel(open.garment)}</Row>
                 <Row label="Material">{materialLabel(open)}</Row>
                 <Row label="Collar">{open.collar}</Row>
-                <Row label="Sleeve">{open.sleeve}</Row>
+                {open.garment === "kurta" ? (
+                  <Row label="Lining">{open.lining || "—"}</Row>
+                ) : (
+                  <Row label="Sleeve">{open.sleeve || "—"}</Row>
+                )}
               </div>
 
               <div>

@@ -4,8 +4,11 @@
  */
 export const GARMENTS = ["shirt", "kurta"] as const
 export const MATERIALS = ["Cotton", "Silk", "Other material"] as const
-export const COLLARS = ["Mandarin collar", "Open notch collar"] as const
+// Shirt: collar + sleeve. Kurta: collar + lining (no sleeve choice).
+export const SHIRT_COLLARS = ["Mandarin collar", "Open notch collar"] as const
+export const KURTA_COLLARS = ["V-slit collar", "Mandarin collar"] as const
 export const SLEEVES = ["Full sleeve", "Half sleeve"] as const
+export const LININGS = ["With lining", "Without lining"] as const
 export const SIZES = ["M", "L"] as const
 export const MEASUREMENT_NAMES = ["Chest", "Shoulder", "Length"] as const
 
@@ -20,7 +23,8 @@ export type CustomizationInput = {
   material: string
   material_other: string | null
   collar: string
-  sleeve: string
+  sleeve: string | null
+  lining: string | null
   size: string
   measurements: Record<string, number>
   notes: string | null
@@ -32,14 +36,17 @@ export type CustomizationInput = {
 /** Checks a request from the website. Returns the clean data or a message for the customer. */
 export function parseCustomization(body: any): { data?: CustomizationInput; error?: string } {
   const garment = oneOf(GARMENTS, body?.garment)
-  const material = oneOf(MATERIALS, body?.material)
-  const collar = oneOf(COLLARS, body?.collar)
-  const sleeve = oneOf(SLEEVES, body?.sleeve)
-  const size = oneOf(SIZES, body?.size)
   if (!garment) return { error: "Please choose a shirt or a kurta." }
+  const isShirt = garment === "shirt"
+  const material = oneOf(MATERIALS, body?.material)
+  const collar = oneOf(isShirt ? SHIRT_COLLARS : KURTA_COLLARS, body?.collar)
+  const sleeve = isShirt ? oneOf(SLEEVES, body?.sleeve) : null
+  const lining = isShirt ? null : oneOf(LININGS, body?.lining)
+  const size = oneOf(SIZES, body?.size)
   if (!material) return { error: "Please choose a material." }
   if (!collar) return { error: "Please choose a collar." }
-  if (!sleeve) return { error: "Please choose full or half sleeve." }
+  if (isShirt && !sleeve) return { error: "Please choose full or half sleeve." }
+  if (!isShirt && !lining) return { error: "Please choose with or without lining." }
   if (!size) return { error: "Please choose a size." }
 
   const material_other = material === "Other material" ? text(body?.material_other, 200) : ""
@@ -68,6 +75,7 @@ export function parseCustomization(body: any): { data?: CustomizationInput; erro
       material_other: material_other || null,
       collar,
       sleeve,
+      lining,
       size,
       measurements,
       notes: text(body?.notes, 1000) || null,

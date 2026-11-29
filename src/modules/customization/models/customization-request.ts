@@ -9,12 +9,13 @@ const CustomizationRequest = model.define("customization_request", {
   id: model.id({ prefix: "custreq" }).primaryKey(),
   status: model.enum(["pending", "accepted", "cancelled"]).default("pending"),
 
-  // Step 1: garment and style
+  // Step 1: garment and style. Shirts choose a sleeve, kurtas a lining.
   garment: model.enum(["shirt", "kurta"]),
   material: model.text(),
   material_other: model.text().nullable(),
   collar: model.text(),
-  sleeve: model.text(),
+  sleeve: model.text().nullable(),
+  lining: model.text().nullable(),
 
   // Step 2: size and measurements (inches), e.g. { Chest: 40, Shoulder: 18, Length: 29 }
   size: model.text(),
