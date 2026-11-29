@@ -8,6 +8,24 @@ loadEnv(process.env.NODE_ENV || "development", process.cwd());
 const pg = require("pg");
 pg.defaults.ssl = { rejectUnauthorized: false };
 
+// SSL is set above (encrypted, Supabase's pooler certificate not verified).
+// MikroORM 6.6.20+ lets sslmode/ssl in DATABASE_URL replace that, and
+// "sslmode=require" now means full certificate verification, which the
+// Supabase pooler fails, so the server can't start (503 on Hostinger).
+// Remove those URL settings so the SSL config above always applies.
+const SSL_URL_PARAMS = ["sslmode", "ssl", "sslcert", "sslkey", "sslrootcert", "sslpassword", "uselibpqcompat"];
+function withoutSslParams(url) {
+  if (!url || !/[?&](ssl|uselibpqcompat)/i.test(url)) return url;
+  try {
+    const parsed = new URL(url);
+    SSL_URL_PARAMS.forEach((key) => parsed.searchParams.delete(key));
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+process.env.DATABASE_URL = withoutSslParams(process.env.DATABASE_URL);
+
 module.exports = defineConfig({
   projectConfig: {
     databaseUrl: process.env.DATABASE_URL,
