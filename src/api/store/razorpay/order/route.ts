@@ -6,6 +6,7 @@ import {
   updateCartWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { razorpay, razorpayKeys, toPaise } from "../../../../lib/razorpay"
+import { soldOutCartItems } from "../../../../lib/stock"
 
 type Body = {
   cart_id?: unknown
@@ -69,6 +70,12 @@ export async function POST(req: MedusaRequest<Body>, res: MedusaResponse) {
   }
   if (!cart.items?.length) {
     return res.status(400).json({ message: "Your cart is empty." })
+  }
+  const soldOut = await soldOutCartItems(req.scope, cart.id)
+  if (soldOut.length) {
+    return res.status(409).json({
+      message: `Sorry, ${soldOut.join(", ")} just sold out. Please remove it from your cart to continue.`,
+    })
   }
 
   const [first_name, ...rest] = name.split(/\s+/)

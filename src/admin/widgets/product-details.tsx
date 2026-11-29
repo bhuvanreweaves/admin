@@ -18,9 +18,9 @@ import { sdk } from "../lib/sdk"
 /**
  * Extra product information for Bhuvan Reweaves.
  *
- * "Description" is Medusa's own product description. Everything else is
- * saved in the product's metadata (stored in the Supabase "product" table),
- * which the website already reads, e.g. metadata.fabric.
+ * Everything here is saved in the product's metadata (stored in the Supabase
+ * "product" table), which the website reads, e.g. metadata.fabric. Medusa's
+ * own long "Description" is not used: the website shows the short description.
  */
 type Field = { key: string; label: string; multiline?: boolean }
 
@@ -30,14 +30,18 @@ const SHORT_DESCRIPTION: Field = {
   multiline: true,
 }
 
-// Keep in sync with DETAIL_FIELDS in admin-customizations.js (create form)
+// Keep in sync with DETAIL_FIELDS in admin-customizations.js (create form).
+// First four: shown next to the product name on the website; the rest under
+// "Additional Details".
 const DETAIL_FIELDS: Field[] = [
   { key: "product_code", label: "Product Code" },
-  { key: "fabric", label: "Fabric" },
-  { key: "fit", label: "Fit" },
   { key: "color", label: "Color" },
-  { key: "collar", label: "Collar" },
   { key: "size", label: "Size" },
+  { key: "length", label: "Length" },
+  { key: "fabric", label: "Fabric" },
+  { key: "material", label: "Material" },
+  { key: "fit", label: "Fit" },
+  { key: "collar", label: "Collar" },
   { key: "body_color", label: "Body Color" },
   { key: "border_color", label: "Border Color" },
   { key: "neckline", label: "Neckline" },
@@ -49,7 +53,7 @@ type Values = Record<string, string>
 
 function readValues(product: AdminProduct): Values {
   const meta = (product.metadata || {}) as Record<string, unknown>
-  const values: Values = { description: product.description || "" }
+  const values: Values = {}
   for (const f of METADATA_FIELDS) {
     const v = meta[f.key]
     values[f.key] = v === undefined || v === null ? "" : String(v)
@@ -88,10 +92,7 @@ const ProductDetailsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>
       for (const f of METADATA_FIELDS) {
         metadata[f.key] = form[f.key].trim()
       }
-      await sdk.admin.product.update(product.id, {
-        description: form.description.trim() || null,
-        metadata,
-      })
+      await sdk.admin.product.update(product.id, { metadata })
       await queryClient.invalidateQueries({ queryKey: ["products"] })
       toast.success("Product details saved")
       setOpen(false)
@@ -114,7 +115,7 @@ const ProductDetailsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>
         <Label htmlFor={props.id} size="small" weight="plus">
           {f.label}
         </Label>
-        {f.multiline ? <Textarea rows={f.key === "description" ? 6 : 3} {...props} /> : <Input {...props} />}
+        {f.multiline ? <Textarea rows={4} {...props} /> : <Input {...props} />}
       </div>
     )
   }
@@ -129,7 +130,6 @@ const ProductDetailsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>
       </div>
 
       <Row label={SHORT_DESCRIPTION.label} value={current.short_description} />
-      <Row label="Description" value={current.description} />
       {DETAIL_FIELDS.map((f) => (
         <Row key={f.key} label={f.label} value={current[f.key]} />
       ))}
@@ -141,7 +141,6 @@ const ProductDetailsWidget = ({ data: product }: DetailWidgetProps<AdminProduct>
           </Drawer.Header>
           <Drawer.Body className="flex flex-col gap-y-4 overflow-y-auto">
             {input(SHORT_DESCRIPTION)}
-            {input({ key: "description", label: "Description", multiline: true })}
             {DETAIL_FIELDS.map(input)}
           </Drawer.Body>
           <Drawer.Footer>

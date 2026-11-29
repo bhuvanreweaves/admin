@@ -32,6 +32,10 @@ module.exports = defineConfig({
   },
   modules: [
     {
+      // "Customize Your Own Saree" requests (src/modules/customization)
+      resolve: "./src/modules/customization",
+    },
+    {
       resolve: "@medusajs/medusa/fulfillment",
       options: {
         providers: [

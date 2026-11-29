@@ -7,6 +7,7 @@ import {
   createPaymentCollectionForCartWorkflow,
   createPaymentSessionsWorkflow,
 } from "@medusajs/medusa/core-flows"
+import { soldOutCartItems } from "./stock"
 
 /**
  * Razorpay checkout for Bhuvan Reweaves.
@@ -121,6 +122,23 @@ export async function completePaidCart(
   if (payment.order_id !== razorpayOrderId) {
     throw new MedusaError(MedusaError.Types.INVALID_DATA, "This payment does not belong to this cart.")
   }
+
+  // Someone else may have bought the last piece while this customer was paying.
+  // Don't take money for it: leave the payment uncaptured (Razorpay releases it)
+  // or refund it if Razorpay already captured it.
+  if (!cart.completed_at) {
+    const soldOut = await soldOutCartItems(container, cart.id)
+    if (soldOut.length) {
+      if (payment.status === "captured") {
+        await razorpay(`/payments/${payment.id}/refund`, { method: "POST", body: { amount: payment.amount } })
+      }
+      throw new MedusaError(
+        MedusaError.Types.NOT_ALLOWED,
+        `Sorry, ${soldOut.join(", ")} sold out before your payment went through. Any amount taken from you will be refunded automatically.`
+      )
+    }
+  }
+
   if (payment.status === "authorized") {
     payment = await razorpay<RazorpayPayment>(`/payments/${payment.id}/capture`, {
       method: "POST",

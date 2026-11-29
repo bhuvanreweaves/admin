@@ -13,10 +13,19 @@
  *     - step 2: only Categories, Sizes (checkboxes) and one Price. Ticked
  *       sizes become Medusa's "Size" option with one variant per size.
  *       Shipping profile and sales channel are filled in automatically.
- *  4. No "(Optional)" text next to field labels anywhere in the admin. The
+ *     - step 1: Medusa's long "Description" is replaced by "Short description"
+ *       (the website shows only the short one).
+ *     - step 3 (variants grid): only Title, "In stock" and the INR price.
+ *  4. Medusa's long "Description" also removed from the product page's
+ *     "Edit" drawer and General section; Metadata, JSON, Options, Variants and
+ *     Attributes boxes hidden there (sizes, price and stock are edited in the
+ *     "Sizes, Price & Stock" widget instead).
+ *     Products list: "Categories" column instead of "Collection".
+ *     Main menu: "Customization requests" right below Products.
+ *  5. No "(Optional)" text next to field labels anywhere in the admin. The
  *     fields stay optional; only the label text is hidden.
  *
- * Patches 2, 3 and 4 edit Medusa's dashboard source by exact text match. If a
+ * Patches 2 to 5 edit Medusa's dashboard source by exact text match. If a
  * Medusa upgrade changes that source, the patch is skipped with a warning and
  * the build still succeeds; the admin just shows Medusa's original version.
  */
@@ -27,13 +36,17 @@ const ADMIN_TITLE = "Bhuvan Reweaves Admin";
 
 /** Product fields shared by the create form and the product page widget. */
 const SHORT_DESCRIPTION = ["short_description", "Short description"];
+// First four: shown next to the product name on the website.
+// The rest: shown below, under "Additional Details".
 const DETAIL_FIELDS = [
   ["product_code", "Product Code"],
-  ["fabric", "Fabric"],
-  ["fit", "Fit"],
   ["color", "Color"],
-  ["collar", "Collar"],
   ["size", "Size"],
+  ["length", "Length"],
+  ["fabric", "Fabric"],
+  ["material", "Material"],
+  ["fit", "Fit"],
+  ["collar", "Collar"],
   ["body_color", "Body Color"],
   ["border_color", "Border Color"],
   ["neckline", "Neckline"],
@@ -94,9 +107,10 @@ function MedusaAvatarBox({ checked }) {`
 
 // 3. Create product form -----------------------------------------------------
 const CREATE_FORM_MARKER = "var ProductCreateGeneralSection = (";
-// Short description goes right before Medusa's Description field
+// Medusa's long Description field is replaced by our Short description
+// (the website shows only the short one)
 const DESCRIPTION_FIELD =
-  /(\/\* @__PURE__ \*\/ jsx\(\s*Form\.Field,\s*\{\s*control: form\.control,\s*name: "description",)/;
+  /\/\* @__PURE__ \*\/ jsx\(\s*Form\.Field,\s*\{\s*control: form\.control,\s*name: "description",[\s\S]*?products\.fields\.description\.placeholder"\)\s*\}\s*\)\s*\}\)\s*\]\s*\}\);\s*\}\s*\}\s*\)/;
 // The other fields go after it, at the end of the General section
 const GENERAL_SECTION_END =
   /\)\s*\]\s*\}\);\s*\};(\s*\/\/ src\/routes\/products\/product-create\/components\/product-create-details-form\/components\/product-create-details-media-section)/;
@@ -262,14 +276,31 @@ function BhuvanOrganizeSection({ form }) {
 }
 function bhuvanWithMetadata(form, normalize) {
   return (values) => {
-    const product = normalize(values);
+    let product = normalize(values);
     const typed = form.getValues("bhuvan_meta") || {};
     const metadata = {};
     for (const key of Object.keys(typed)) {
       const value = typeof typed[key] === "string" ? typed[key].trim() : "";
       if (value) metadata[key] = value;
     }
-    return Object.keys(metadata).length ? { ...product, metadata } : product;
+    if (Object.keys(metadata).length) product = { ...product, metadata };
+
+    // "In stock" column (last step): sizes with a number get stock tracking;
+    // the backend sets the numbers once the product exists
+    // (src/workflows/hooks/product-stock.ts). Empty = not tracked.
+    const stock = (form.getValues("variants") || [])
+      .filter((v) => v.should_create && v.bhuvan_stock !== undefined && v.bhuvan_stock !== null && v.bhuvan_stock !== "")
+      .map((v) => ({ title: v.title, quantity: Math.floor(Number(v.bhuvan_stock)) }))
+      .filter((s) => Number.isFinite(s.quantity) && s.quantity >= 0);
+    if (stock.length) {
+      const titles = new Set(stock.map((s) => s.title));
+      product = {
+        ...product,
+        variants: (product.variants || []).map((v) => (titles.has(v.title) ? { ...v, manage_inventory: true } : v)),
+        additional_data: { ...(product.additional_data || {}), bhuvan_stock: stock }
+      };
+    }
+    return product;
   };
 }
 `;
@@ -281,7 +312,7 @@ function patchCreateForm(code) {
   }
   return (
     code
-      .replace(DESCRIPTION_FIELD, `jsx(BhuvanShortDescription, { form }),\n    $1`)
+      .replace(DESCRIPTION_FIELD, "jsx(BhuvanShortDescription, { form })")
       .replace(
         GENERAL_SECTION_END,
         `),\n    jsx(BhuvanDetailFields, { form }),\n    jsx(BhuvanShippingProfileDefault, { form })\n  ] });\n};$1`
@@ -293,7 +324,147 @@ function patchCreateForm(code) {
   );
 }
 
-// 4. Hide "(Optional)" -------------------------------------------------------
+// 4. No long Description elsewhere ------------------------------------------
+// The product page's "Edit" drawer and its General section show Medusa's long
+// description; remove both (the Short description is in "Product details").
+const EDIT_FORM_MARKER = "var EditProductForm = (";
+const EDIT_DESCRIPTION_FIELD =
+  /\/\* @__PURE__ \*\/ jsx\(\s*Form\.Field,\s*\{\s*control: form\.control,\s*name: "description",[\s\S]*?jsx\(Form\.ErrorMessage, \{\}\)\s*\]\s*\}\);\s*\}\s*\}\s*\)/;
+const DETAIL_DESCRIPTION_MARKER = 'title: t("fields.description"), value: product.description';
+const DETAIL_DESCRIPTION_ROW =
+  /\/\* @__PURE__ \*\/ jsx\d*\(SectionRow, \{ title: t\("fields\.description"\), value: product\.description \}\),/;
+
+// Last step of "Create product" (variants grid): only Title, "In stock" and the
+// INR price. SKU, option, inventory and region-price columns are removed.
+const VARIANTS_GRID_MARKER = "var ProductCreateVariantsForm = (";
+const VARIANTS_GRID_COLUMNS = /columnHelper(\d*)\.column\(\{\s*id: "options",[\s\S]*?(?=\.\.\.createDataGridPriceColumns\(\{)/;
+const VARIANTS_GRID_TITLE = /columnHelper\d*\.column\(\{\s*id: "title",[\s\S]*?(jsx\d*)\(DataGrid\.TextCell, \{ context \}\);\s*\}\s*\}\),/;
+const VARIANTS_GRID_REGION_PRICES = /(\.\.\.createDataGridPriceColumns\(\{\s*currencies,\s*)regions,/;
+
+// Typing a price in one row fills the same price into the other sizes that
+// don't have one yet (each size can still be changed on its own)
+const VARIANTS_GRID_COMPONENT = /(var ProductCreateVariantsForm = \(\{[^)]*\}\) => \{)/;
+const variantsGridHelpers = `
+// --- Bhuvan Reweaves: price auto-fill in the variants grid (see admin-customizations.js) ---
+function bhuvanUsePriceAutofill(form) {
+  const variants = useWatch({ control: form.control, name: "variants" }) || [];
+  useEffect(() => {
+    const empty = (p) => p === undefined || p === null || p === "";
+    const rows = variants.map((v, i) => ({ v, i })).filter(({ v }) => v && v.should_create);
+    const first = rows.map(({ v }) => v.prices && v.prices.inr).find((p) => !empty(p));
+    if (empty(first)) return;
+    rows.forEach(({ v, i }) => {
+      if (empty(v.prices && v.prices.inr)) form.setValue(\`variants.\${i}.prices.inr\`, first);
+    });
+  }, [variants, form]);
+}
+`;
+
+function patchVariantsGrid(code) {
+  const block = code.match(VARIANTS_GRID_COLUMNS);
+  const title = block && block[0].match(VARIANTS_GRID_TITLE);
+  if (!block || !title || !VARIANTS_GRID_REGION_PRICES.test(code) || !VARIANTS_GRID_COMPONENT.test(code)) return null;
+  const helper = `columnHelper${block[1]}`;
+  const jsxFn = title[1];
+  const stockColumn = `${helper}.column({
+        id: "bhuvan_stock",
+        name: "In stock",
+        header: "In stock",
+        field: (context) => \`variants.\${context.row.original.originalIndex}.bhuvan_stock\`,
+        type: "number",
+        cell: (context) => {
+          return ${jsxFn}(DataGrid.NumberCell, { context, min: 0, placeholder: "Not tracked" });
+        }
+      }),
+      `;
+  return (
+    code
+      .replace(VARIANTS_GRID_COLUMNS, `${title[0]}\n      ${stockColumn}`)
+      .replace(VARIANTS_GRID_REGION_PRICES, "$1regions: [],")
+      .replace(VARIANTS_GRID_COMPONENT, "$1\n  bhuvanUsePriceAutofill(form);") + variantsGridHelpers
+  );
+}
+
+// Product page: no Metadata, JSON, Options, Variants or Attributes boxes.
+// Sizes, price and stock are all edited in the "Sizes, Price & Stock" widget
+// (src/admin/widgets/price-stock.tsx).
+const DETAIL_PAGE_MARKER = 'widgetsZonePrefix: "product.details"';
+const DETAIL_DEFAULT_ENTRIES = "detailPageDefaultEntries(product)";
+const DETAIL_OPTION_VARIANT_ENTRIES =
+  /\/\* @__PURE__ \*\/ jsx\d*\(LayoutComposer\.Entry, \{ id: "Product(?:Option|Variant)Section",[^\n]*\n/g;
+const DETAIL_ATTRIBUTE_ENTRY =
+  /\/\* @__PURE__ \*\/ jsx\d*\(LayoutComposer\.Entry, \{ id: "ProductAttributeSection", children: \/\* @__PURE__ \*\/ jsx\d*\(ProductAttributeSection, \{ product \}\) \}\)/;
+
+function patchDetailPageBoxes(code) {
+  const optionVariantCount = (code.match(DETAIL_OPTION_VARIANT_ENTRIES) || []).length;
+  if (!code.includes(DETAIL_DEFAULT_ENTRIES) || optionVariantCount !== 2 || !DETAIL_ATTRIBUTE_ENTRY.test(code)) {
+    return null;
+  }
+  return code
+    .replace(DETAIL_DEFAULT_ENTRIES, "detailPageDefaultEntries(product, { metadata: false, jsonView: false })")
+    .replace(DETAIL_OPTION_VARIANT_ENTRIES, "")
+    .replace(DETAIL_ATTRIBUTE_ENTRY, "null");
+}
+
+// Products list: "Categories" column (all categories of each product) instead
+// of "Collection". The column hook is shared by every product table; the
+// products list page also asks the API for the category names.
+const PRODUCT_COLUMNS_MARKER = "src/hooks/table/columns/use-product-table-columns.tsx";
+const COLLECTION_COLUMN = /\.\.\.canReadCollections \? \[\s*columnHelper\.accessor\("collection",[\s\S]*?\] : \[\],/;
+const PRODUCT_LIST_MARKER = "src/routes/products/product-list/loader.ts";
+const LIST_FIELDS = '"+categories.id,+categories.name"';
+const LIST_LOADER_KEY = /(productsQueryKeys\.list\(\{\s*limit: 20,\s*offset: 0,\s*is_giftcard: false)(\s*\}\))/;
+const LIST_LOADER_CALL = "sdk.admin.product.list({ limit: 20, offset: 0, is_giftcard: false })";
+const LIST_QUERY = /(useProducts\(\s*\{\s*\.\.\.searchParams,\s*is_giftcard: false)(\s*\},)/;
+
+function patchCategoryColumn(code) {
+  if (!COLLECTION_COLUMN.test(code)) return null;
+  return code.replace(
+    COLLECTION_COLUMN,
+    `columnHelper.display({
+        id: "categories",
+        header: () => jsx("div", { className: "flex h-full w-full items-center", children: jsx("span", { className: "truncate", children: "Categories" }) }),
+        cell: ({ row }) => {
+          const names = (row.original.categories || []).map((c) => c.name).filter(Boolean);
+          return jsx("div", { className: "flex h-full w-full items-center overflow-hidden", children: jsx("span", { className: "truncate", title: names.join(", "), children: names.length ? names.join(", ") : "-" }) });
+        }
+      }),`
+  );
+}
+
+function patchProductListFields(code) {
+  if (!LIST_LOADER_KEY.test(code) || !code.includes(LIST_LOADER_CALL) || !LIST_QUERY.test(code)) return null;
+  return code
+    .replace(LIST_LOADER_KEY, `$1,\n    fields: ${LIST_FIELDS}$2`)
+    .replace(LIST_LOADER_CALL, `sdk.admin.product.list({ limit: 20, offset: 0, is_giftcard: false, fields: ${LIST_FIELDS} })`)
+    .replace(LIST_QUERY, `$1,\n      fields: ${LIST_FIELDS}$2`);
+}
+
+// Main menu: "Customization requests" as its own item right below Products
+// (page: src/admin/routes/customization-requests/page.tsx)
+const SIDEBAR_MARKER = "var useCoreRoutes = ";
+const SIDEBAR_AFTER_PRODUCTS = /(\n(\s*)\.\.\.canReadInventory \? \[)/;
+const SIDEBAR_JSX = /(jsx\d*)\(Tag, \{\}\)/;
+
+function patchSidebar(code) {
+  const jsxFn = code.match(SIDEBAR_JSX);
+  if (!jsxFn || !SIDEBAR_AFTER_PRODUCTS.test(code) || !/\bSquareTwoStack\b/.test(code)) return null;
+  return code.replace(
+    SIDEBAR_AFTER_PRODUCTS,
+    (_m, all, indent) =>
+      `\n${indent}{\n${indent}  icon: ${jsxFn[1]}(SquareTwoStack, {}),\n${indent}  label: "Customization requests",\n${indent}  to: "/customization-requests"\n${indent}},${all}`
+  );
+}
+
+function patchEditForm(code) {
+  return EDIT_DESCRIPTION_FIELD.test(code) ? code.replace(EDIT_DESCRIPTION_FIELD, "null") : null;
+}
+
+function patchDetailDescription(code) {
+  return DETAIL_DESCRIPTION_ROW.test(code) ? code.replace(DETAIL_DESCRIPTION_ROW, "") : null;
+}
+
+// 5. Hide "(Optional)" -------------------------------------------------------
 // Medusa writes "(", t("fields.optional"), ")" inside a muted text element,
 // both in its shared Form.Label and in a few one-off forms. Emptying it hides
 // the text everywhere without making any field required.
@@ -309,6 +480,13 @@ const DASHBOARD_FILE = /@medusajs[\\/]dashboard[\\/]dist[\\/].*\.mjs$/;
 const PATCHES = [
   { name: "logo", marker: AVATAR_BOX, apply: patchLogo },
   { name: "create product fields", marker: CREATE_FORM_MARKER, apply: patchCreateForm },
+  { name: "edit form description", marker: EDIT_FORM_MARKER, apply: patchEditForm },
+  { name: "product page description", marker: DETAIL_DESCRIPTION_MARKER, apply: patchDetailDescription },
+  { name: "create product variants grid", marker: VARIANTS_GRID_MARKER, apply: patchVariantsGrid },
+  { name: "product page boxes", marker: DETAIL_PAGE_MARKER, apply: patchDetailPageBoxes },
+  { name: "products list categories column", marker: PRODUCT_COLUMNS_MARKER, apply: patchCategoryColumn },
+  { name: "main menu customization requests", marker: SIDEBAR_MARKER, apply: patchSidebar },
+  { name: "products list category fields", marker: PRODUCT_LIST_MARKER, apply: patchProductListFields },
   { name: "hide optional labels", marker: OPTIONAL_MARKER, apply: patchOptionalLabels },
 ];
 
