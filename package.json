@@ -35,6 +35,12 @@
     "qs": "6.17.1",
     "bullmq": {
       "uuid": "11.1.1"
-    }
+    },
+    "@mikro-orm/core": "6.6.20",
+    "@mikro-orm/knex": "6.6.20",
+    "@mikro-orm/postgresql": "6.6.20",
+    "@mikro-orm/migrations": "6.6.20",
+    "@mikro-orm/cli": "6.6.20",
+    "dompurify": "3.5.0"
   }
 }
