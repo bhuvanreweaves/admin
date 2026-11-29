@@ -11,7 +11,7 @@ pg.defaults.ssl = { rejectUnauthorized: false };
 // SSL is set above (encrypted, Supabase's pooler certificate not verified).
 // MikroORM 6.6.20+ lets sslmode/ssl in DATABASE_URL replace that, and
 // "sslmode=require" now means full certificate verification, which the
-// Supabase pooler fails, so the server can't start (503 on Hostinger).
+// Supabase pooler fails, so the database connection would fail.
 // Remove those URL settings so the SSL config above always applies.
 const SSL_URL_PARAMS = ["sslmode", "ssl", "sslcert", "sslkey", "sslrootcert", "sslpassword", "uselibpqcompat"];
 function withoutSslParams(url) {
@@ -52,10 +52,15 @@ module.exports = defineConfig({
     {
       // "Customize Your Own Saree" requests (src/modules/customization).
       // `key` must match CUSTOMIZATION_MODULE: with it, `medusa build` doesn't
-      // need to load the module's TypeScript just to read its name (that
-      // failed on Hostinger: "Cannot find module .../src/modules/customization").
+      // need to load the module's TypeScript just to read its name.
       key: "customization",
-      resolve: "./src/modules/customization",
+      // Absolute path from this file's folder. A relative "./src/..." is
+      // resolved from the folder the server is started in; Hostinger starts
+      // start.js from the project root, so it found the TypeScript source
+      // instead of the compiled module and the backend could not start (503).
+      // At runtime this file runs from .medusa/server, so it points at the
+      // compiled module there; during the build it points at the source.
+      resolve: require("path").join(__dirname, "src", "modules", "customization"),
     },
     {
       resolve: "@medusajs/medusa/fulfillment",
